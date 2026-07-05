@@ -171,9 +171,9 @@ const Dashboard = {
         const totalRevenue = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
         const studentsWithBalance = Object.values(balances).filter(b => b > 0.01).length;
 
-        const now = new Date();
-        const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-        const monthPayments = payments.filter(p => p.date >= monthStart);
+        // Payments count towards the month they are FOR, not the date received
+        const thisMonth = currentMonthStr();
+        const monthPayments = payments.filter(p => paymentForMonth(p) === thisMonth);
         const monthRevenue = monthPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
 
         el.innerHTML = `

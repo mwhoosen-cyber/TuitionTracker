@@ -33,7 +33,8 @@ const Settlement = {
         const nextMonthDate = new Date(selYear, selMon, 1);
         const monthEnd = nextMonthDate.toISOString().split('T')[0];
 
-        const monthPayments = payments.filter(p => p.date >= monthStart && p.date < monthEnd);
+        // Payments count towards the month they are FOR, not the date received
+        const monthPayments = payments.filter(p => paymentForMonth(p) === currentMonth);
         const monthLedger = ledger.filter(e => e.date >= monthStart && e.date < monthEnd);
         const totalPayments = monthPayments.reduce((s, p) => s + (p.amount || 0), 0);
         const totalCharged = monthLedger.reduce((s, e) => s + (e.debit || 0), 0);
@@ -135,7 +136,7 @@ const Settlement = {
                     </div>
                     <div class="stat-info">
                         <h4>${formatCurrency(totalPayments)}</h4>
-                        <p>Received This Month</p>
+                        <p>Payments for ${monthName}</p>
                     </div>
                 </div>
                 <div class="stat-card">
@@ -248,12 +249,12 @@ const Settlement = {
 
             <div class="card mb-24">
                 <div class="card-header">
-                    <h3>Payments by Tutor (This Month)</h3>
+                    <h3>Payments for ${monthName} (by Tutor)</h3>
                 </div>
-                ${monthPayments.length === 0 ? '<p class="text-muted text-center">No payments this month.</p>' : `
+                ${monthPayments.length === 0 ? '<p class="text-muted text-center">No payments for this month.</p>' : `
                     <div class="table-wrapper">
                         <table>
-                            <thead><tr><th>Date</th><th>Student</th><th>Amount</th><th>Received By</th></tr></thead>
+                            <thead><tr><th>Received On</th><th>Student</th><th>Amount</th><th>Received By</th></tr></thead>
                             <tbody>
                                 ${monthPayments.sort((a,b) => a.date.localeCompare(b.date)).map(p => `
                                     <tr>
@@ -311,11 +312,7 @@ const Settlement = {
     async exportSummary() {
         const wsId = getWorkspaceId();
         const now = new Date();
-        const currentMonth = this.selectedMonth || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-        const [selYear, selMon] = currentMonth.split('-').map(Number);
-        const monthStart = currentMonth + '-01';
-        const nextMonth = new Date(selYear, selMon, 1);
-        const monthEnd = nextMonth.toISOString().split('T')[0];
+        const currentMonth = this.selectedMonth || currentMonthStr();
 
         const [studentsRes, paymentsRes, ledgerRes] = await Promise.all([
             db.from('students').select('id, name').eq('workspace_id', wsId),
@@ -335,7 +332,7 @@ const Settlement = {
             }
         });
 
-        const monthPayments = payments.filter(p => p.date >= monthStart && p.date < monthEnd);
+        const monthPayments = payments.filter(p => paymentForMonth(p) === currentMonth);
         const totalMp = monthPayments.reduce((s, p) => s + p.amount, 0);
 
         const rows = [['Student', 'Total Balance', 'Payments This Month', 'Received By']];

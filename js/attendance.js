@@ -2,6 +2,7 @@ const Attendance = {
     selectedClass: null,
     selectedDate: null,
     selectedHours: 1,
+    selectedLesson: 1,
     statuses: {},
 
     async render(el) {
@@ -32,6 +33,12 @@ const Attendance = {
                     <div class="form-group" style="min-width:180px">
                         <label>Date</label>
                         <input type="date" id="att-date" value="${this.selectedDate}">
+                    </div>
+                    <div class="form-group" style="min-width:130px">
+                        <label>Lesson # (of day)</label>
+                        <select id="att-lesson">
+                            ${[1, 2, 3].map(n => `<option value="${n}" ${this.selectedLesson === n ? 'selected' : ''}>Lesson ${n}</option>`).join('')}
+                        </select>
                     </div>
                     <div class="form-group" style="min-width:160px">
                         <label>Lesson Duration</label>
@@ -95,6 +102,11 @@ const Attendance = {
             if (this.selectedClass) this.loadStudents();
         });
 
+        document.getElementById('att-lesson').addEventListener('change', (e) => {
+            this.selectedLesson = parseInt(e.target.value);
+            if (this.selectedClass) this.loadStudents();
+        });
+
         hoursSelect.addEventListener('change', (e) => {
             this.selectedHours = parseFloat(e.target.value);
             updateRateInfo();
@@ -131,11 +143,12 @@ const Attendance = {
             return;
         }
 
-        // Check existing attendance for this date
+        // Check existing attendance for this date + lesson number
         const { data: existing } = await db.from('attendance')
             .select('student_id, status, lesson_hours')
             .eq('class_id', this.selectedClass)
-            .eq('date', this.selectedDate);
+            .eq('date', this.selectedDate)
+            .eq('lesson_no', this.selectedLesson);
 
         const existingMap = {};
         (existing || []).forEach(a => {
@@ -191,22 +204,26 @@ const Attendance = {
         const classId = this.selectedClass;
         const date = this.selectedDate;
         const hours = this.selectedHours;
+        const lessonNo = this.selectedLesson || 1;
 
         const { data: classData } = await db.from('classes')
             .select('name, rate, rate_type')
             .eq('id', classId)
             .single();
 
-        // Clear previous attendance and ledger for this class+date
+        // Clear previous attendance and ledger for this class+date+lesson only
         await db.from('attendance')
             .delete()
             .eq('class_id', classId)
-            .eq('date', date);
+            .eq('date', date)
+            .eq('lesson_no', lessonNo);
 
         await db.from('student_ledger')
             .delete()
             .eq('ref_type', 'attendance')
+            .eq('ref_id', classId)
             .eq('date', date)
+            .eq('lesson_no', lessonNo)
             .in('student_id', Object.keys(this.statuses));
 
         const attendanceRows = Object.entries(this.statuses).map(([studentId, status]) => ({
@@ -215,6 +232,7 @@ const Attendance = {
             date,
             status,
             lesson_hours: hours,
+            lesson_no: lessonNo,
             created_by: Auth.currentUser.id
         }));
 
@@ -227,22 +245,24 @@ const Attendance = {
 
         if (presentStudents.length > 0 && classData) {
             const charge = classData.rate * hours;
+            const lessonTag = lessonNo > 1 ? ` (Lesson ${lessonNo})` : '';
             const ledgerRows = presentStudents.map(studentId => ({
                 workspace_id: wsId,
                 student_id: studentId,
                 date,
-                description: `${classData.name} — ${hours} hr${hours !== 1 ? 's' : ''} @ ${formatCurrency(classData.rate)}/hr (${formatDate(date)})`,
+                description: `${classData.name}${lessonTag} — ${hours} hr${hours !== 1 ? 's' : ''} @ ${formatCurrency(classData.rate)}/hr (${formatDate(date)})`,
                 debit: charge,
                 credit: 0,
                 ref_type: 'attendance',
-                ref_id: classId
+                ref_id: classId,
+                lesson_no: lessonNo
             }));
 
             await db.from('student_ledger').insert(ledgerRows);
         }
 
         const charge = classData ? classData.rate * hours : 0;
-        showToast(`Attendance saved — ${presentStudents.length} present × ${hours} hrs = ${formatCurrency(charge)} each`);
+        showToast(`Lesson ${lessonNo} saved — ${presentStudents.length} present × ${hours} hrs = ${formatCurrency(charge)} each`);
         this.loadRecentAttendance();
     },
 
@@ -252,7 +272,7 @@ const Attendance = {
         if (!container) return;
 
         const { data } = await db.from('attendance')
-            .select('date, status, lesson_hours, class_id, classes(name, rate), students(name)')
+            .select('date, status, lesson_hours, lesson_no, class_id, classes(name, rate), students(name)')
             .order('date', { ascending: false })
             .limit(30);
 
@@ -263,11 +283,12 @@ const Attendance = {
 
         const grouped = {};
         data.forEach(a => {
-            const key = `${a.date}_${a.class_id}`;
+            const key = `${a.date}_${a.class_id}_${a.lesson_no || 1}`;
             if (!grouped[key]) {
                 grouped[key] = {
                     date: a.date,
                     className: a.classes?.name,
+                    lesson: a.lesson_no || 1,
                     rate: a.classes?.rate || 0,
                     hours: a.lesson_hours || 1,
                     present: 0,
@@ -286,7 +307,7 @@ const Attendance = {
                         ${Object.values(grouped).map(g => `
                             <tr>
                                 <td>${formatDate(g.date)}</td>
-                                <td>${g.className || '—'}</td>
+                                <td>${g.className || '—'}${g.lesson > 1 ? ` <span class="badge badge-info">Lesson ${g.lesson}</span>` : ''}</td>
                                 <td>${g.hours} hr${g.hours !== 1 ? 's' : ''}</td>
                                 <td class="font-bold">${formatCurrency(g.rate * g.hours)}</td>
                                 <td><span class="badge badge-success">${g.present}</span></td>

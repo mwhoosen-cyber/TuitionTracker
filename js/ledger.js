@@ -97,13 +97,19 @@ const Ledger = {
                             </select>
                         </div>
                         <div class="form-group">
+                            <label>For Month</label>
+                            <select id="ledger-for-month">${buildMonthOptions(currentMonthStr())}</select>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
                             <label>Custom Amount (R)</label>
                             <input type="number" id="pay-amount" step="0.01" min="0.01" placeholder="Amount">
                         </div>
-                    </div>
-                    <div class="form-group">
-                        <label>Comment</label>
-                        <input type="text" id="pay-comment" placeholder="Optional note">
+                        <div class="form-group">
+                            <label>Comment</label>
+                            <input type="text" id="pay-comment" placeholder="Optional note">
+                        </div>
                     </div>
                     ${balance > 0.01 ? `
                     <div class="quick-actions mb-16">
@@ -121,32 +127,36 @@ const Ledger = {
             const amount = parseFloat(document.getElementById('pay-amount').value);
             const comment = document.getElementById('pay-comment').value;
             const receivedBy = document.getElementById('ledger-received-by').value;
+            const forMonth = document.getElementById('ledger-for-month').value;
             if (!amount || amount <= 0) return showToast('Enter a valid amount', 'error');
             if (!receivedBy) return showToast('Select who received the payment', 'error');
-            await this.logPayment(studentId, amount, comment, receivedBy);
+            await this.logPayment(studentId, amount, comment, receivedBy, forMonth);
         });
     },
 
     async quickPay(studentId, amount) {
         const receivedBy = document.getElementById('ledger-received-by')?.value;
+        const forMonth = document.getElementById('ledger-for-month')?.value;
         if (!receivedBy) return showToast('Select who received the payment first', 'error');
-        await this.logPayment(studentId, amount, 'Quick payment', receivedBy);
+        await this.logPayment(studentId, amount, 'Quick payment', receivedBy, forMonth);
     },
 
-    async logPayment(studentId, amount, comment = '', receivedBy = '') {
+    async logPayment(studentId, amount, comment = '', receivedBy = '', forMonth = '') {
         const wsId = getWorkspaceId();
         const date = todayStr();
         if (!receivedBy) receivedBy = TUTORS[0];
+        if (!forMonth) forMonth = currentMonthStr();
 
-        const { error: payErr } = await db.from('payments').insert({
+        const { data: newPay, error: payErr } = await db.from('payments').insert({
             workspace_id: wsId,
             student_id: studentId,
             amount,
             date,
+            for_month: forMonth,
             comment,
             received_by_name: receivedBy,
             created_by: Auth.currentUser.id
-        });
+        }).select('id').single();
 
         if (payErr) return showToast(payErr.message, 'error');
 
@@ -154,13 +164,14 @@ const Ledger = {
             workspace_id: wsId,
             student_id: studentId,
             date,
-            description: `Payment received (${receivedBy})${comment ? ' — ' + comment : ''}`,
+            description: paymentDescription(receivedBy, forMonth, comment),
             debit: 0,
             credit: amount,
-            ref_type: 'payment'
+            ref_type: 'payment',
+            ref_id: newPay.id
         });
 
-        showToast(`Payment of ${formatCurrency(amount)} logged — received by ${receivedBy}`);
+        showToast(`Payment of ${formatCurrency(amount)} logged for ${formatMonth(forMonth)} — received by ${receivedBy}`);
         Router.resolve();
     },
 

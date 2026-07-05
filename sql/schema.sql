@@ -175,9 +175,11 @@ CREATE TABLE attendance (
     student_id UUID NOT NULL REFERENCES students(id) ON DELETE CASCADE,
     date DATE NOT NULL,
     status TEXT NOT NULL DEFAULT 'present',
+    lesson_hours NUMERIC(4,1) NOT NULL DEFAULT 1,
+    lesson_no INTEGER NOT NULL DEFAULT 1,
     created_by UUID REFERENCES auth.users(id),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE(class_id, student_id, date)
+    UNIQUE(class_id, student_id, date, lesson_no)
 );
 
 ALTER TABLE attendance ENABLE ROW LEVEL SECURITY;
@@ -214,6 +216,7 @@ CREATE TABLE student_ledger (
     credit NUMERIC(10,2) NOT NULL DEFAULT 0,
     ref_type TEXT DEFAULT NULL,
     ref_id UUID DEFAULT NULL,
+    lesson_no INTEGER NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -235,7 +238,9 @@ CREATE TABLE payments (
     student_id UUID NOT NULL REFERENCES students(id) ON DELETE CASCADE,
     amount NUMERIC(10,2) NOT NULL,
     date DATE NOT NULL,
+    for_month TEXT NOT NULL DEFAULT '',
     comment TEXT DEFAULT '',
+    received_by_name TEXT DEFAULT '',
     created_by UUID REFERENCES auth.users(id),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
